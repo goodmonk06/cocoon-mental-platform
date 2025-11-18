@@ -27,11 +27,22 @@ model User {
   journalEntries JournalEntry[]
   plans         Plan[]
   safetyFlags   SafetyFlag[]
+  moodCheckIns  MoodCheckIn[]
+  preferences   UserPreferences?
+  progressMetrics ProgressMetric[]
+  sessionNotes  SessionNote[]
+  notifications Notification[]
+  crisisResources CrisisResource[]
 
   // 無料トライアル管理
   trialStartedAt DateTime?
   trialEndsAt    DateTime?
   messageCount   Int       @default(0)
+
+  // エンゲージメント追跡
+  lastActiveAt   DateTime?
+  streakDays     Int       @default(0)
+  totalSessions  Int       @default(0)
 
   @@map("users")
 }
@@ -106,12 +117,20 @@ model ChatSession {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   title     String   @default("新しいチャット")
+
+  // Phase 3: 追加フィールド
+  tags      String[] // ユーザーが付けるタグ
+  archived  Boolean  @default(false)
+  starred   Boolean  @default(false)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  messages  ChatMessage[]
+  messages     ChatMessage[]
+  sessionNotes SessionNote[]
 
   @@index([userId, createdAt])
+  @@index([userId, archived])
   @@map("chat_sessions")
 }
 
@@ -237,4 +256,331 @@ model DailyStats {
 
   @@index([date])
   @@map("daily_stats")
+}
+
+// ========================================
+// PHASE 3: EXPANDED DOMAIN MODELS
+// ========================================
+
+// 気分チェックイン（専用の気分追跡）
+model MoodCheckIn {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  mood      String   // happy, sad, anxious, angry, calm, etc.
+  intensity Int      // 1-10 scale
+
+  // コンテキスト
+  triggers  String?  @db.Text // 何がきっかけか
+  activities String? @db.Text // その時何をしていたか
+  notes     String?  @db.Text // 自由記述
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@map("mood_check_ins")
+}
+
+// ユーザー設定
+model UserPreferences {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // AI設定
+  aiTone           String   @default("empathetic") // empathetic, professional, casual
+  aiModel          String?  // preferred AI model
+  responseLength   String   @default("medium") // short, medium, long
+
+  // 通知設定
+  emailNotifications       Boolean  @default(true)
+  dailyReminders          Boolean  @default(true)
+  reminderTime            String?  // HH:MM format
+  weeklyDigest            Boolean  @default(true)
+  safetyAlerts            Boolean  @default(true)
+
+  // プライバシー設定
+  dataSharing            Boolean  @default(false)
+  anonymousAnalytics     Boolean  @default(true)
+
+  // テーマ & UI
+  theme               String   @default("light") // light, dark, auto
+  language            String   @default("ja") // ja, en
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("user_preferences")
+}
+
+// 進捗メトリクス
+model ProgressMetric {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  metricType String  // engagement, mood_trend, goal_completion, streak, etc.
+  period     String  // daily, weekly, monthly, all_time
+
+  value      Float
+  metadata   Json? // Additional context as JSON
+
+  date       DateTime @default(now()) @db.Date
+  createdAt  DateTime @default(now())
+
+  @@index([userId, metricType, period])
+  @@index([userId, date])
+  @@map("progress_metrics")
+}
+
+// セラピー技法（CBT、呼吸法など）
+model TherapeuticTechnique {
+  id          String   @id @default(cuid())
+
+  category    String   // cbt, breathing, meditation, grounding, etc.
+  name        String
+  description String   @db.Text
+
+  // 実施方法
+  instructions String  @db.Text
+  duration     Int?    // minutes
+  difficulty   String  @default("beginner") // beginner, intermediate, advanced
+
+  // メタデータ
+  tags        String[] // anxiety, depression, stress, etc.
+  isActive    Boolean  @default(true)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // リレーション
+  sessions    TechniqueSession[]
+
+  @@index([category, isActive])
+  @@map("therapeutic_techniques")
+}
+
+// セラピー技法実施記録
+model TechniqueSession {
+  id           String   @id @default(cuid())
+  techniqueId  String
+  technique    TherapeuticTechnique @relation(fields: [techniqueId], references: [id], onDelete: Cascade)
+
+  userId       String
+
+  // 実施記録
+  completed    Boolean  @default(false)
+  duration     Int?     // actual duration in minutes
+  rating       Int?     // 1-5 how helpful it was
+  notes        String?  @db.Text
+
+  createdAt    DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([techniqueId])
+  @@map("technique_sessions")
+}
+
+// セッション要約（セッションごとの詳細な記録）
+model SessionNote {
+  id          String      @id @default(cuid())
+  userId      String
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  sessionId   String?
+  session     ChatSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+
+  // サマリー
+  title       String
+  summary     String      @db.Text
+  keyThemes   String[]    // identified themes
+  emotions    String[]    // detected emotions
+
+  // セラピスト視点
+  insights    String?     @db.Text
+  progress    String?     @db.Text
+  nextSteps   String?     @db.Text
+
+  // メタデータ
+  generatedBy String      @default("ai") // ai, manual
+
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@index([userId, createdAt])
+  @@map("session_notes")
+}
+
+// 危機リソース
+model CrisisResource {
+  id          String   @id @default(cuid())
+  userId      String?
+  user        User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // リソース情報
+  name        String
+  type        String   // hotline, emergency_contact, hospital, online_resource
+
+  phoneNumber String?
+  url         String?
+  address     String?  @db.Text
+
+  // アクセス情報
+  availability String  @default("24/7") // 24/7, business_hours, etc.
+  region      String?  // country or region code
+
+  // メタデータ
+  isPrimary   Boolean  @default(false)
+  isGlobal    Boolean  @default(false) // グローバルリソースか個人的なものか
+
+  notes       String?  @db.Text
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId])
+  @@index([isGlobal, region])
+  @@map("crisis_resources")
+}
+
+// 通知
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  type      String   // info, warning, success, reminder, alert
+  category  String   // system, safety, plan, journal, chat, etc.
+
+  title     String
+  message   String   @db.Text
+
+  // アクション
+  actionUrl String?
+  actionText String?
+
+  // ステータス
+  read      Boolean  @default(false)
+  readAt    DateTime?
+
+  // メタデータ
+  metadata  Json?
+
+  createdAt DateTime @default(now())
+  expiresAt DateTime?
+
+  @@index([userId, read, createdAt])
+  @@index([userId, category])
+  @@map("notifications")
+}
+
+// 監査ログ
+model AuditLog {
+  id        String   @id @default(cuid())
+
+  // アクター
+  actorType String   // admin, system, user
+  actorId   String
+  actorEmail String?
+
+  // アクション
+  action    String   // create, update, delete, view, export, etc.
+  resource  String   // user, subscription, chat_session, etc.
+  resourceId String?
+
+  // 詳細
+  changes   Json? // before/after for updates
+  metadata  Json? // additional context
+
+  // リクエスト情報
+  ipAddress String?
+  userAgent String?
+
+  createdAt DateTime @default(now())
+
+  @@index([actorId, createdAt])
+  @@index([resource, resourceId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+// Webhook設定
+model Webhook {
+  id        String   @id @default(cuid())
+
+  name      String
+  url       String
+  events    String[] // event types to subscribe to
+
+  // 認証
+  secret    String?  // for signature verification
+  headers   Json? // custom headers
+
+  // ステータス
+  isActive  Boolean  @default(true)
+
+  // 統計
+  lastTriggeredAt DateTime?
+  failureCount    Int      @default(0)
+  successCount    Int      @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  deliveries WebhookDelivery[]
+
+  @@map("webhooks")
+}
+
+// Webhook配信履歴
+model WebhookDelivery {
+  id         String   @id @default(cuid())
+  webhookId  String
+  webhook    Webhook  @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+
+  event      String   // event type
+  payload    Json
+
+  // 配信結果
+  status     String   // pending, success, failed
+  statusCode Int?
+  response   String?  @db.Text
+  error      String?  @db.Text
+
+  attempts   Int      @default(0)
+
+  createdAt  DateTime @default(now())
+  deliveredAt DateTime?
+
+  @@index([webhookId, createdAt])
+  @@index([status, createdAt])
+  @@map("webhook_deliveries")
+}
+
+// イベントログ（ドメインイベント）
+model EventLog {
+  id        String   @id @default(cuid())
+
+  eventType String   // user.created, session.started, plan.completed, etc.
+  eventData Json
+
+  // コンテキスト
+  userId    String?
+  sessionId String?
+
+  // メタデータ
+  source    String?  // which service/component generated this
+  version   String?  @default("1.0")
+
+  // 処理ステータス
+  processed Boolean  @default(false)
+  processedAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@index([eventType, createdAt])
+  @@index([userId, createdAt])
+  @@index([processed])
+  @@map("event_logs")
 }

@@ -2,6 +2,8 @@ import { z } from 'zod'
 import { createTRPCRouter, protectedProcedure } from '../trpc'
 import { createChatCompletion, checkMessageSafety } from '@/lib/ai'
 import { TRPCError } from '@trpc/server'
+import { eventBus } from '@/lib/events'
+import { metrics } from '@/lib/metrics'
 
 export const chatRouter = createTRPCRouter({
   // セッション一覧取得
@@ -33,12 +35,26 @@ export const chatRouter = createTRPCRouter({
 
     if (!user) throw new TRPCError({ code: 'NOT_FOUND' })
 
-    return ctx.prisma.chatSession.create({
+    const session = await ctx.prisma.chatSession.create({
       data: {
         userId: user.id,
         title: '新しいチャット',
       },
     })
+
+    // Emit event
+    await eventBus.emit({
+      type: 'chat.session.started',
+      userId: user.id,
+      sessionId: session.id,
+      timestamp: new Date(),
+      metadata: {},
+    })
+
+    // Record metric
+    metrics.incrementCounter('chat.session.created', 1, { userId: user.id })
+
+    return session
   }),
 
   // メッセージ取得
@@ -132,7 +148,7 @@ export const chatRouter = createTRPCRouter({
       const safetyCheck = await checkMessageSafety(input.content)
       if (!safetyCheck.isSafe || safetyCheck.riskLevel === 'high' || safetyCheck.riskLevel === 'critical') {
         // SafetyFlagを作成
-        await ctx.prisma.safetyFlag.create({
+        const safetyFlag = await ctx.prisma.safetyFlag.create({
           data: {
             userId: user.id,
             messageId: userMessage.id,
@@ -140,6 +156,17 @@ export const chatRouter = createTRPCRouter({
             category: safetyCheck.category || 'unknown',
             content: input.content,
           },
+        })
+
+        // Emit safety flag event
+        await eventBus.emit({
+          type: 'safety.flag.created',
+          userId: user.id,
+          flagId: safetyFlag.id,
+          riskLevel: safetyCheck.riskLevel,
+          category: safetyCheck.category || 'unknown',
+          timestamp: new Date(),
+          metadata: { messageId: userMessage.id },
         })
       }
 
@@ -201,6 +228,31 @@ export const chatRouter = createTRPCRouter({
         where: { id: input.sessionId },
         data: { updatedAt: new Date() },
       })
+
+      // Emit chat message event
+      await eventBus.emit({
+        type: 'chat.message.sent',
+        userId: user.id,
+        sessionId: input.sessionId,
+        messageId: userMessage.id,
+        timestamp: new Date(),
+        metadata: {
+          model: aiResponse.model,
+          tokens: aiResponse.tokens,
+        },
+      })
+
+      // Record metrics
+      metrics.incrementCounter('chat.message.sent', 1, {
+        userId: user.id,
+        model: aiResponse.model,
+      })
+
+      if (aiResponse.tokens) {
+        metrics.recordHistogram('chat.tokens.used', aiResponse.tokens, {
+          model: aiResponse.model,
+        })
+      }
 
       return {
         userMessage,
