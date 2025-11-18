@@ -1,0 +1,240 @@
+// Cocoon AI Mental Health Platform - Database Schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ユーザーアカウント
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  emailVerified DateTime?
+  image         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // リレーション
+  accounts      Account[]
+  sessions      Session[]
+  subscription  Subscription?
+  chatSessions  ChatSession[]
+  journalEntries JournalEntry[]
+  plans         Plan[]
+  safetyFlags   SafetyFlag[]
+
+  // 無料トライアル管理
+  trialStartedAt DateTime?
+  trialEndsAt    DateTime?
+  messageCount   Int       @default(0)
+
+  @@map("users")
+}
+
+// NextAuth用アカウント
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+// NextAuth用セッション
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+// NextAuth用検証トークン
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+// サブスクリプション
+model Subscription {
+  id                 String    @id @default(cuid())
+  userId             String    @unique
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  stripeCustomerId       String?   @unique
+  stripeSubscriptionId   String?   @unique
+  stripePriceId          String?
+  stripeCurrentPeriodEnd DateTime?
+
+  status             String    // active, canceled, past_due, trialing
+  plan               String    // free, basic, pro
+
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  canceledAt         DateTime?
+
+  @@map("subscriptions")
+}
+
+// チャットセッション
+model ChatSession {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  title     String   @default("新しいチャット")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  messages  ChatMessage[]
+
+  @@index([userId, createdAt])
+  @@map("chat_sessions")
+}
+
+// チャットメッセージ
+model ChatMessage {
+  id            String      @id @default(cuid())
+  sessionId     String
+  session       ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  role          String      // user, assistant, system
+  content       String      @db.Text
+
+  // LLMメタデータ
+  model         String?     // gpt-4, claude-3-sonnet など
+  tokens        Int?
+
+  createdAt     DateTime    @default(now())
+
+  // 安全性フラグ
+  safetyFlags   SafetyFlag[]
+
+  @@index([sessionId, createdAt])
+  @@map("chat_messages")
+}
+
+// ジャーナルエントリ
+model JournalEntry {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  date      DateTime @default(now()) @db.Date
+
+  // AIが生成するサマリー
+  summary   String   @db.Text
+  insight   String   @db.Text // 明日への一言
+
+  mood      String?  // happy, neutral, sad, anxious など
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, date])
+  @@index([userId, date])
+  @@map("journal_entries")
+}
+
+// ケアプラン
+model Plan {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  category    String   // sleep, work, relationships, exercise など
+  title       String
+  description String   @db.Text
+  goals       String   @db.Text // JSON形式で複数のゴール
+
+  status      String   @default("active") // active, completed, archived
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId, status])
+  @@map("plans")
+}
+
+// 安全性フラグ（リスク検知）
+model SafetyFlag {
+  id          String      @id @default(cuid())
+  userId      String
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  messageId   String?
+  message     ChatMessage? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+
+  riskLevel   String      // low, medium, high, critical
+  category    String      // self_harm, crisis, suicide_ideation など
+  content     String      @db.Text // フラグが立った内容
+
+  // 管理者対応
+  reviewed    Boolean     @default(false)
+  reviewedBy  String?     // AdminUserのID
+  reviewedAt  DateTime?
+  notes       String?     @db.Text
+
+  createdAt   DateTime    @default(now())
+
+  @@index([userId, createdAt])
+  @@index([reviewed, riskLevel])
+  @@map("safety_flags")
+}
+
+// 管理者ユーザー
+model AdminUser {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String
+  password  String   // ハッシュ化されたパスワード
+  role      String   @default("admin") // admin, super_admin
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("admin_users")
+}
+
+// 統計データ（オプション：集計用）
+model DailyStats {
+  id               String   @id @default(cuid())
+  date             DateTime @unique @db.Date
+
+  activeUsers      Int      @default(0)
+  newUsers         Int      @default(0)
+  totalMessages    Int      @default(0)
+  totalSessions    Int      @default(0)
+
+  // 課金関連
+  newSubscriptions Int      @default(0)
+  revenue          Float    @default(0)
+
+  createdAt        DateTime @default(now())
+
+  @@index([date])
+  @@map("daily_stats")
+}

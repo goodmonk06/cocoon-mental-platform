@@ -1,0 +1,46 @@
+{
+  "name": "cocoon-mental-platform",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "db:push": "prisma db push",
+    "db:studio": "prisma studio",
+    "db:generate": "prisma generate",
+    "postinstall": "prisma generate"
+  },
+  "dependencies": {
+    "@prisma/client": "^5.20.0",
+    "@tanstack/react-query": "^5.56.2",
+    "@trpc/client": "^11.0.0-rc.502",
+    "@trpc/next": "^11.0.0-rc.502",
+    "@trpc/react-query": "^11.0.0-rc.502",
+    "@trpc/server": "^11.0.0-rc.502",
+    "next": "14.2.13",
+    "next-auth": "^4.24.7",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "stripe": "^16.12.0",
+    "superjson": "^2.2.1",
+    "zod": "^3.23.8",
+    "ioredis": "^5.4.1",
+    "openai": "^4.63.0",
+    "@anthropic-ai/sdk": "^0.27.3",
+    "tailwindcss": "^3.4.1",
+    "lucide-react": "^0.447.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.7.4",
+    "@types/react": "^18.3.9",
+    "@types/react-dom": "^18.3.0",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.4.47",
+    "prisma": "^5.20.0",
+    "typescript": "^5.6.2",
+    "eslint": "^8.57.0",
+    "eslint-config-next": "14.2.13"
+  }
+}
