@@ -4,6 +4,8 @@ import { signIn } from 'next-auth/react'
 import { useState } from 'react'
 import Link from 'next/link'
 
+const isDevelopment = process.env.NODE_ENV === 'development'
+
 export default function SignIn() {
   const [email, setEmail] = useState('')
   const [isLoading, setIsLoading] = useState(false)
@@ -36,6 +38,25 @@ export default function SignIn() {
     signIn('google', { callbackUrl: '/dashboard' })
   }
 
+  const handleDemoSignIn = async (demoEmail: string) => {
+    setIsLoading(true)
+    setMessage('')
+    try {
+      const result = await signIn('demo', {
+        email: demoEmail,
+        callbackUrl: '/dashboard',
+        redirect: true,
+      })
+      if (result?.error) {
+        setMessage('デモログインに失敗しました')
+      }
+    } catch (error) {
+      setMessage('デモログインに失敗しました')
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-b from-blue-50 to-white">
       <div className="max-w-md w-full bg-white rounded-lg shadow-lg p-8">
@@ -47,6 +68,30 @@ export default function SignIn() {
         </div>
 
         <div className="space-y-4">
+          {isDevelopment && (
+            <div className="bg-blue-50 border-2 border-blue-200 rounded-lg p-4 mb-4">
+              <p className="text-sm font-semibold text-blue-900 mb-2">
+                🚀 Development Mode - Quick Login
+              </p>
+              <div className="space-y-2">
+                <button
+                  onClick={() => handleDemoSignIn('demo@example.com')}
+                  disabled={isLoading}
+                  className="w-full bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 disabled:opacity-50 text-sm font-medium"
+                >
+                  Demo User (Trial)
+                </button>
+                <button
+                  onClick={() => handleDemoSignIn('paid@example.com')}
+                  disabled={isLoading}
+                  className="w-full bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 disabled:opacity-50 text-sm font-medium"
+                >
+                  Paid User (Pro Plan)
+                </button>
+              </div>
+            </div>
+          )}
+
           <button
             onClick={handleGoogleSignIn}
             className="w-full flex items-center justify-center gap-2 bg-white border-2 border-gray-300 text-gray-700 px-6 py-3 rounded-lg hover:bg-gray-50 font-semibold"

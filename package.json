@@ -4,13 +4,26 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "prisma generate && next build",
     "start": "next start",
     "lint": "next lint",
+    "type-check": "tsc --noEmit",
+    "test": "vitest",
+    "test:watch": "vitest --watch",
+    "test:ui": "vitest --ui",
+    "db:migrate": "prisma migrate dev",
     "db:push": "prisma db push",
     "db:studio": "prisma studio",
     "db:generate": "prisma generate",
+    "db:seed": "tsx prisma/seed.ts",
+    "db:reset": "prisma migrate reset --force",
+    "docker:dev": "docker-compose -f docker-compose.dev.yml up -d",
+    "docker:down": "docker-compose -f docker-compose.dev.yml down",
+    "docker:logs": "docker-compose -f docker-compose.dev.yml logs -f",
     "postinstall": "prisma generate"
+  },
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
   },
   "dependencies": {
     "@prisma/client": "^5.20.0",
@@ -30,17 +43,22 @@
     "openai": "^4.63.0",
     "@anthropic-ai/sdk": "^0.27.3",
     "tailwindcss": "^3.4.1",
-    "lucide-react": "^0.447.0"
+    "lucide-react": "^0.447.0",
+    "bcryptjs": "^2.4.3"
   },
   "devDependencies": {
     "@types/node": "^22.7.4",
     "@types/react": "^18.3.9",
     "@types/react-dom": "^18.3.0",
+    "@types/bcryptjs": "^2.4.6",
     "autoprefixer": "^10.4.20",
     "postcss": "^8.4.47",
     "prisma": "^5.20.0",
     "typescript": "^5.6.2",
     "eslint": "^8.57.0",
-    "eslint-config-next": "14.2.13"
+    "eslint-config-next": "14.2.13",
+    "vitest": "^1.6.0",
+    "@vitest/ui": "^1.6.0",
+    "tsx": "^4.7.1"
   }
 }
